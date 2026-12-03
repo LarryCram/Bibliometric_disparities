@@ -1,0 +1,271 @@
+"""Add ANZSRC FOR2020 codes to data/era_work_profiles.parquet.
+
+Every work gets the best FOR2020 assignment available, at 4-digit group level
+wherever the evidence supports it (2-digit division otherwise). Sources, in
+order of precedence -- a work takes its codes from the first that applies:
+
+1. era_journal       ERA 2018 Journal List FOR2008 codes of the article's journal
+                     (MD skipped), translated to FOR2020 with the
+                     ResearchClassification resolver, then checked against the
+                     paper's own OpenAlex topics, which describe the paper better
+                     than its journal does. Only journal codes a topic confirms
+                     are kept (as the topic's 4-digit group); if none is
+                     confirmed, the top topic's group replaces them. Journal
+                     codes are kept unconfirmed only when the paper has no
+                     OpenAlex topics.
+2. creative_rules    For NTRO types, the rule-based group from
+                     era.analysis.classify_creative_for2020 (fallback 3699 excluded
+                     here; see 5).
+3. trove_for_label   Trove subject headings that are verbatim FOR2020 or FOR2008
+                     labels (university repositories tag works with their FoR),
+                     used only when the Trove title closely matches the ERA title.
+4. oax_subfield      The OpenAlex (Oct26) primary-topic subfield, resolved to a
+                     FOR2020 group.
+5. creative_fallback 3699 for creative works with no other evidence.
+
+Columns added:
+    for2020_codes      list of FOR2020 codes (4-digit where possible)
+    for2020_labels     their labels
+    for2020_source     which of the sources above supplied them
+    for2020_detail     per code: input value and scheme, resolver match method
+                       and confidence, and how it was chosen
+
+Run standalone (rewrites the parquet in place):
+    python -m era.analysis.assign_for2020
+"""
+
+from __future__ import annotations
+
+import difflib
+import importlib.resources
+import re
+import tempfile
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+from research_classification import Resolver
+
+from era.analysis.classify_creative_for2020 import CREATIVE_TYPES, classify as classify_creative
+from era.config import DATA_DIR
+
+PROFILES = DATA_DIR / "era_work_profiles.parquet"
+CANONICAL = DATA_DIR / "era_research_outputs_canonical.parquet"
+TROVE_TITLE_MIN_RATIO = 0.85
+MIN_TOPIC_SCORE = 0.1  # 2nd/3rd OpenAlex topics below this cannot confirm a journal code
+
+DETAIL_TYPE = pa.list_(pa.struct([
+    ("code", pa.string()),
+    ("label", pa.string()),
+    ("from_value", pa.string()),
+    ("from_scheme", pa.string()),
+    ("match_method", pa.string()),
+    ("confidence", pa.float64()),
+    ("chosen_by", pa.string()),
+]))
+
+
+def _norm_label(s: str) -> str:
+    return re.sub(r"\s+", " ", s.strip().strip(".").lower())
+
+
+def _clean_trove_title(s: str | None) -> str:
+    s = (s or "").split(" / ")[0]
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", s.lower())).strip()
+
+
+class For2020Assigner:
+    def __init__(self) -> None:
+        self.r = Resolver()
+        self._cache: dict[tuple[str, str], object] = {}
+        self.labels = self._load_labels()
+
+    def resolve(self, value: str, scheme: str):
+        key = (value, scheme)
+        if key not in self._cache:
+            try:
+                self._cache[key] = self.r.resolve(value, scheme, "FOR2020")
+            except (LookupError, ValueError):
+                self._cache[key] = None
+        return self._cache[key]
+
+    @staticmethod
+    def _load_labels() -> dict[str, tuple[str, str]]:
+        """Exact FOR label -> (code, scheme), for group/field levels only (no divisions)."""
+        base = importlib.resources.files("research_classification") / "data" / "intermediate"
+        con = duckdb.connect()
+        out: dict[str, tuple[str, str]] = {}
+        for code, label in con.sql(
+            f"SELECT DISTINCT source_code, source_label FROM read_csv('{base / 'bridges' / 'bridge_for2008_for2020.csv'}', "
+            "all_varchar=true) WHERE length(source_code) IN (4, 6)"
+        ).fetchall():
+            out.setdefault(_norm_label(label), (code, "FOR2008"))
+        for code, label in con.sql(
+            f"SELECT code, label FROM read_csv('{base / 'canonical' / 'for_2020.csv'}', all_varchar=true) "
+            "WHERE level IN ('group', 'field')"
+        ).fetchall():
+            out[_norm_label(label)] = (code, "FOR2020")  # FOR2020 wins on a shared label
+        return out
+
+    def oax_group(self, subfield_id: str | None):
+        return self.resolve(subfield_id, "OAX") if subfield_id else None
+
+    @staticmethod
+    def _detail(res, value, scheme, chosen_by, code=None, label=None):
+        return {
+            "code": code or res.code,
+            "label": label or res.label,
+            "from_value": value,
+            "from_scheme": scheme,
+            "match_method": res.match_method,
+            "confidence": float(res.confidence),
+            "chosen_by": chosen_by,
+        }
+
+    def from_era_journal(self, codes: list[str], topics: list[tuple[object, float]]) -> list[dict]:
+        """Keep only the journal's FOR codes that the paper's own OpenAlex topics confirm.
+
+        topics: (FOR2020 group result, topic score) for the work's OpenAlex topics, best first.
+        A journal code is confirmed when a topic's group is one of its FOR2020 candidates, or
+        lies in the same division (the topic's group is then used). The top topic always
+        counts; the 2nd/3rd only with score >= MIN_TOPIC_SCORE. With no confirmed code the
+        top topic's group replaces the journal codes; with no OpenAlex topics at all the
+        journal codes are kept unconfirmed.
+        """
+        era = [c for c in codes if c != "MD"]
+        if not era:
+            return []
+        voters = [g for i, (g, sc) in enumerate(topics) if i == 0 or (sc or 0) >= MIN_TOPIC_SCORE]
+        out, unconfirmed = [], []
+        for c in era:
+            res = self.resolve(c, "FOR2008")
+            if res is None:
+                continue
+            cands = {res.code: res, **{x.code: x for x in res.alternates}}
+            hit = next((g for g in voters if g.code in cands), None)
+            if hit is not None:
+                how = "era_code_confirmed_by_oax" if hit.code == res.code else "era_candidate_chosen_by_oax"
+                out.append(self._detail(cands[hit.code], c, "FOR2008", how))
+                continue
+            hit = next((g for g in voters if g.code[:2] == res.code[:2]), None)
+            if hit is not None:
+                how = "era_division_refined_by_oax"
+                out.append(self._detail(res, c, "FOR2008", how, code=hit.code, label=hit.label))
+                continue
+            unconfirmed.append(self._detail(res, c, "FOR2008", "era_code_unconfirmed_no_oax"))
+        if out:
+            return out
+        if topics:
+            top = topics[0][0]
+            return [self._detail(top, ",".join(era), "FOR2008", "oax_group_replaces_era_codes")]
+        return unconfirmed
+
+    def from_trove(self, subjects, era_title, trove_title) -> list[dict]:
+        if not subjects:
+            return []
+        a, b = _clean_trove_title(era_title), _clean_trove_title(trove_title)
+        if not a or not b or difflib.SequenceMatcher(None, a, b).ratio() < TROVE_TITLE_MIN_RATIO:
+            return []
+        out = []
+        for s in subjects:
+            hit = self.labels.get(_norm_label(s))
+            if not hit:
+                continue
+            code, scheme = hit
+            res = self.resolve(code, scheme)
+            if res is None:
+                continue
+            group = res.code[:4]
+            gres = self.resolve(group, "FOR2020") if len(res.code) > 4 else res
+            out.append(self._detail(res, s, scheme, "trove_label_exact", code=group,
+                                    label=gres.label if gres else res.label))
+        return out
+
+    def assign(self, row: dict) -> tuple[list[dict], str | None]:
+        oax = self.oax_group(row["oax_subfield_id"])
+
+        if row["era_journal_for2008"]:
+            topics = [(g, t["score"]) for t in (row["oax_topics"] or [])
+                      if (g := self.oax_group(t["subfield_id"])) is not None]
+            d = self.from_era_journal(row["era_journal_for2008"], topics)
+            if d:
+                return d, "era_journal"
+
+        creative = None
+        if row["research_output_type"] in CREATIVE_TYPES:
+            creative = classify_creative(row)
+            if creative["for2020_basis"] != "fallback":
+                g = creative["for2020_group"]
+                return [{"code": g, "label": creative["for2020_label"], "from_value": creative["for2020_basis"],
+                         "from_scheme": "ERA_NTRO_RULES", "match_method": "rule_based", "confidence": None,
+                         "chosen_by": ",".join(creative["evidence"]) or "era_category_prior"}], "creative_rules"
+
+        d = self.from_trove(row["trove_subjects"], row["era_title"], row["trove_title"])
+        if d:
+            return d, "trove_for_label"
+
+        if oax is not None:
+            return [self._detail(oax, row["oax_subfield_id"], "OAX", "oax_primary_topic_subfield")], "oax_subfield"
+
+        if creative is not None:
+            return [{"code": "3699", "label": "Other creative arts and writing", "from_value": "fallback",
+                     "from_scheme": "ERA_NTRO_RULES", "match_method": "rule_based", "confidence": None,
+                     "chosen_by": "no_evidence"}], "creative_fallback"
+        return [], None
+
+
+def add_for2020(profiles: Path = PROFILES) -> None:
+    con = duckdb.connect()
+    base_cols = [c for c in con.sql(f"SELECT * FROM '{profiles}' LIMIT 0").columns if not c.startswith("for2020_")]
+    rel = con.sql(f"""
+        SELECT p.canonical_id, p.research_output_type, p.era_category_type, p.era_title, p.era_outlet,
+               p.era_journal_for2008, p.oax_subfield_id, p.oax_topic, p.oax_subfield, p.oax_topics,
+               p.trove_subjects, p.trove_title, c.media, c.notes
+        FROM '{profiles}' p JOIN '{CANONICAL}' c USING (canonical_id)
+    """)
+    cols = rel.columns
+    a = For2020Assigner()
+    ids, codes, labels, sources, details = [], [], [], [], []
+    for r in rel.fetchall():
+        row = dict(zip(cols, r))
+        d, src = a.assign(row)
+        seen, dd = set(), []
+        for x in d:
+            if x["code"] not in seen:
+                seen.add(x["code"])
+                dd.append(x)
+        ids.append(row["canonical_id"])
+        codes.append([x["code"] for x in dd] or None)
+        labels.append([x["label"] for x in dd] or None)
+        sources.append(src)
+        details.append(dd or None)
+
+    tbl = pa.table({
+        "canonical_id": pa.array(ids, pa.int64()),
+        "for2020_codes": pa.array(codes, pa.list_(pa.string())),
+        "for2020_labels": pa.array(labels, pa.list_(pa.string())),
+        "for2020_source": pa.array(sources, pa.string()),
+        "for2020_detail": pa.array(details, DETAIL_TYPE),
+    })
+    con.register("f", tbl)
+    keep = ", ".join(f'p."{c}"' for c in base_cols)
+    with tempfile.NamedTemporaryFile(dir=profiles.parent, suffix=".parquet", delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+    con.execute(f"""
+        COPY (SELECT {keep}, f.* EXCLUDE (canonical_id)
+              FROM '{profiles}' p LEFT JOIN f USING (canonical_id) ORDER BY p.canonical_id)
+        TO '{tmp_path}' (FORMAT parquet, COMPRESSION zstd)
+    """)
+    tmp_path.replace(profiles)
+
+    print(con.sql(f"""
+        SELECT CASE WHEN grouping(for2020_source) = 1 THEN 'TOTAL' ELSE coalesce(for2020_source, '(none)') END AS source,
+               count(*) AS works,
+               count(*) FILTER (WHERE list_bool_and(list_transform(for2020_codes, x -> length(x) = 4))) AS all_4digit,
+               round(avg(len(for2020_codes)), 2) AS codes_per_work
+        FROM '{profiles}' GROUP BY ROLLUP (for2020_source) ORDER BY works DESC
+    """))
+
+
+if __name__ == "__main__":
+    add_for2020()

@@ -12,6 +12,8 @@ hold for a work in one place:
             scored topics, keywords, SDGs, MeSH, abstract, citations, FWCI.
 - Scopus:   matched EID and title.
 - Trove:    matched work id, title, category, subject headings, abstract.
+- FOR2020:  ANZSRC FOR2020 codes per work (4-digit where possible), added by
+            era.analysis.assign_for2020 -- see that module for the sources used.
 
 Output: data/era_work_profiles.parquet (gitignored).
 
@@ -265,6 +267,10 @@ def main() -> None:
         ) TO '{OUT}' (FORMAT parquet, COMPRESSION zstd)
     """)
     log(f"Wrote {OUT}", t0)
+
+    from era.analysis.assign_for2020 import add_for2020
+    add_for2020(OUT)
+    log("Added FOR2020 columns", t0)
 
     print(con.sql(f"""
         SELECT count(*) works,
