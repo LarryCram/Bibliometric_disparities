@@ -16,12 +16,16 @@ order of precedence -- a work takes its codes from the first that applies:
 2. creative_rules    For NTRO types, the rule-based group from
                      era.analysis.classify_creative_for2020 (fallback 3699 excluded
                      here; see 5).
-3. trove_for_label   Trove subject headings that are verbatim FOR2020 or FOR2008
-                     labels (university repositories tag works with their FoR),
-                     used only when the Trove title closely matches the ERA title.
-4. oax_subfield      The OpenAlex (Oct26) primary-topic subfield, resolved to a
+3. oax_subfield      The OpenAlex (Oct26) primary-topic subfield, resolved to a
                      FOR2020 group.
+4. trove_for_label   Only for works with no OpenAlex subfield: Trove subject
+                     headings that are verbatim FOR2020 or FOR2008 labels
+                     (university repositories tag works with their FoR), used
+                     only when the Trove title closely matches the ERA title.
 5. creative_fallback 3699 for creative works with no other evidence.
+6. book_inheritance  Book chapters still uncoded take the most common group among
+                     the coded chapters of the same book (and the book's own ERA
+                     record), matched on the ERA outlet (book title).
 
 Columns added:
     for2020_codes      list of FOR2020 codes (4-digit where possible)
@@ -40,6 +44,7 @@ import difflib
 import importlib.resources
 import re
 import tempfile
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import duckdb
@@ -200,18 +205,57 @@ class For2020Assigner:
                          "from_scheme": "ERA_NTRO_RULES", "match_method": "rule_based", "confidence": None,
                          "chosen_by": ",".join(creative["evidence"]) or "era_category_prior"}], "creative_rules"
 
+        # An OpenAlex subfield always beats a Trove label.
+        if oax is not None:
+            return [self._detail(oax, row["oax_subfield_id"], "OAX", "oax_primary_topic_subfield")], "oax_subfield"
+
         d = self.from_trove(row["trove_subjects"], row["era_title"], row["trove_title"])
         if d:
             return d, "trove_for_label"
-
-        if oax is not None:
-            return [self._detail(oax, row["oax_subfield_id"], "OAX", "oax_primary_topic_subfield")], "oax_subfield"
 
         if creative is not None:
             return [{"code": "3699", "label": "Other creative arts and writing", "from_value": "fallback",
                      "from_scheme": "ERA_NTRO_RULES", "match_method": "rule_based", "confidence": None,
                      "chosen_by": "no_evidence"}], "creative_fallback"
         return [], None
+
+
+def _book_key(s: str | None) -> str:
+    """Normalised book title; empty for titles under 3 words (e.g. "australia"), which are
+    too generic to identify one book."""
+    key = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", (s or "").lower())).strip()
+    return key if len(key.split()) >= 3 else ""
+
+
+def inherit_from_book(types, outlets, titles, codes, labels, sources, details, a: For2020Assigner) -> None:
+    """Give uncoded book chapters the FOR2020 group most common among the coded chapters
+    of the same book (matched on the ERA outlet, i.e. the book title), counting the ERA
+    record of the book itself too when there is one. Ties keep every tied group."""
+    votes: dict[str, Counter] = defaultdict(Counter)
+    for t, o, ti, cs in zip(types, outlets, titles, codes):
+        if not cs:
+            continue
+        key = _book_key(o) if t == "Book Chapter" else _book_key(ti) if t == "Book" else ""
+        if key:
+            for code in cs:
+                votes[key][code] += 1
+    for i, (t, o) in enumerate(zip(types, outlets)):
+        if t != "Book Chapter" or codes[i] or not _book_key(o) or not votes.get(_book_key(o)):
+            continue
+        v = votes[_book_key(o)]
+        top = max(v.values())
+        winners = sorted(c for c, n in v.items() if n == top)
+        total = sum(v.values())
+        dd = []
+        for c in winners:
+            res = a.resolve(c, "FOR2020")
+            dd.append({"code": c, "label": res.label if res else None, "from_value": o, "from_scheme": "ERA_BOOK",
+                       "match_method": "sibling_chapter_vote", "confidence": round(top / total, 3),
+                       "chosen_by": f"{top} of {total} code votes from the same book"})
+        codes[i] = [x["code"] for x in dd]
+        labels[i] = [x["label"] for x in dd]
+        sources[i] = "book_inheritance"
+        details[i] = dd
 
 
 def add_for2020(profiles: Path = PROFILES) -> None:
@@ -226,6 +270,7 @@ def add_for2020(profiles: Path = PROFILES) -> None:
     cols = rel.columns
     a = For2020Assigner()
     ids, codes, labels, sources, details = [], [], [], [], []
+    types, outlets, titles = [], [], []
     for r in rel.fetchall():
         row = dict(zip(cols, r))
         d, src = a.assign(row)
@@ -239,6 +284,11 @@ def add_for2020(profiles: Path = PROFILES) -> None:
         labels.append([x["label"] for x in dd] or None)
         sources.append(src)
         details.append(dd or None)
+        types.append(row["research_output_type"])
+        outlets.append(row["era_outlet"])
+        titles.append(row["era_title"])
+
+    inherit_from_book(types, outlets, titles, codes, labels, sources, details, a)
 
     tbl = pa.table({
         "canonical_id": pa.array(ids, pa.int64()),
