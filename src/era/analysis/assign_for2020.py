@@ -26,6 +26,18 @@ order of precedence -- a work takes its codes from the first that applies:
 6. book_inheritance  Book chapters still uncoded take the most common group among
                      the coded chapters of the same book (and the book's own ERA
                      record), matched on the ERA outlet (book title).
+7. oax_title_rematch Works still uncoded that era.analysis.oax_title_rematch found in
+                     OpenAlex by exact title (the original matching missed many
+                     non-article records): that record's primary-topic subfield,
+                     or its parent book's when the record has no topics.
+8. title_classifier  Works still uncoded: the OpenAlex subfield predicted from
+                     title, outlet, publisher and output type by
+                     era.analysis.title_classifier (trained on ERA works that do
+                     have an OpenAlex subfield), resolved to a FOR2020 group.
+                     Confidence is the classifier's probability for that
+                     subfield; the detail also lists its top three subfields.
+                     Uncoded chapters of the same book are pooled (summed
+                     top-3 probabilities) so they share one subfield.
 
 Columns added:
     for2020_codes      list of FOR2020 codes (4-digit where possible)
@@ -56,6 +68,8 @@ from era.config import DATA_DIR
 
 PROFILES = DATA_DIR / "era_work_profiles.parquet"
 CANONICAL = DATA_DIR / "era_research_outputs_canonical.parquet"
+PREDICTIONS = DATA_DIR / "era_title_classifier_predictions.parquet"
+REMATCH = DATA_DIR / "era_oax_title_rematch.parquet"
 TROVE_TITLE_MIN_RATIO = 0.85
 MIN_TOPIC_SCORE = 0.1  # 2nd/3rd OpenAlex topics below this cannot confirm a journal code
 
@@ -258,6 +272,74 @@ def inherit_from_book(types, outlets, titles, codes, labels, sources, details, a
         details[i] = dd
 
 
+def apply_title_rematch(ids, codes, labels, sources, details, a: For2020Assigner, rematch: Path = REMATCH) -> None:
+    """Uncoded works found in OpenAlex by exact title: that record's (or its parent book's) subfield."""
+    if not rematch.exists():
+        print(f"No {rematch.name}; run `python -m era.analysis.oax_title_rematch` to add it")
+        return
+    found = {r[0]: r[1:] for r in duckdb.sql(
+        f"SELECT canonical_id, subfield_id, openalex_id, oax_type, how, parent_openalex_id FROM '{rematch}'"
+    ).fetchall()}
+    for i, cid in enumerate(ids):
+        if codes[i] or cid not in found:
+            continue
+        sf, wid, typ, how, parent = found[cid]
+        res = a.oax_group(sf)
+        if res is None:
+            continue
+        via = f"title match to {wid} ({typ})" + (f", topic of parent book {parent}" if parent else "")
+        d = a._detail(res, sf, "OAX", via)
+        codes[i], labels[i], sources[i], details[i] = [d["code"]], [d["label"]], "oax_title_rematch", [d]
+
+
+def apply_title_classifier(ids, types, outlets, codes, labels, sources, details, a: For2020Assigner,
+                           predictions: Path = PREDICTIONS) -> None:
+    """Last resort: the OpenAlex subfield predicted from the work's ERA metadata.
+
+    Uncoded chapters of the same book (same normalised ERA outlet) are pooled: their top-3
+    subfield probabilities are summed and every chapter takes the best pooled subfield, so
+    the chapters of one book agree. Confidence is then the pooled mean probability.
+    """
+    if not predictions.exists():
+        print(f"No {predictions.name}; run `python -m era.analysis.title_classifier apply` to fill the rest")
+        return
+    pred = {r[0]: r[1:] for r in duckdb.sql(
+        f"SELECT canonical_id, pred_subfield_id, pred_prob, top3_subfield_ids, top3_probs FROM '{predictions}'"
+    ).fetchall()}
+    todo = [i for i, cid in enumerate(ids) if not codes[i] and cid in pred]
+    books: dict[str, list[int]] = defaultdict(list)
+    for i in todo:
+        if types[i] == "Book Chapter" and _book_key(outlets[i]):
+            books[_book_key(outlets[i])].append(i)
+    pooled: dict[int, tuple[str, float, int]] = {}
+    for members in books.values():
+        if len(members) < 2:
+            continue
+        votes: Counter = Counter()
+        for i in members:
+            _, _, top3, p3 = pred[ids[i]]
+            for sf, p in zip(top3, p3):
+                votes[sf] += p
+        sf, total = max(votes.items(), key=lambda x: (x[1], x[0]))
+        for i in members:
+            pooled[i] = (sf, total / len(members), len(members))
+    for i in todo:
+        sf, prob, top3, p3 = pred[ids[i]]
+        alt = ", ".join(f"{s} {p:.2f}" for s, p in zip(top3, p3))
+        if i in pooled:
+            sf, prob, n = pooled[i]
+            how = f"pooled over {n} uncoded chapters of the same book: subfield {sf} mean p={prob:.2f}; own top 3: {alt}"
+        else:
+            how = f"predicted subfield p={prob:.2f} (top 3: {alt})"
+        res = a.oax_group(sf)
+        if res is None:
+            continue
+        d = {"code": res.code, "label": res.label, "from_value": sf, "from_scheme": "OAX_PREDICTED",
+             "match_method": f"title_classifier+{res.match_method}", "confidence": round(prob, 3),
+             "chosen_by": f"{how}; resolver conf {res.confidence:.2f}"}
+        codes[i], labels[i], sources[i], details[i] = [d["code"]], [d["label"]], "title_classifier", [d]
+
+
 def add_for2020(profiles: Path = PROFILES) -> None:
     con = duckdb.connect()
     base_cols = [c for c in con.sql(f"SELECT * FROM '{profiles}' LIMIT 0").columns if not c.startswith("for2020_")]
@@ -289,6 +371,8 @@ def add_for2020(profiles: Path = PROFILES) -> None:
         titles.append(row["era_title"])
 
     inherit_from_book(types, outlets, titles, codes, labels, sources, details, a)
+    apply_title_rematch(ids, codes, labels, sources, details, a)
+    apply_title_classifier(ids, types, outlets, codes, labels, sources, details, a)
 
     tbl = pa.table({
         "canonical_id": pa.array(ids, pa.int64()),
