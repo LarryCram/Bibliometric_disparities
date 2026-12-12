@@ -2,7 +2,7 @@
 
 Scans ~/Dropbox/DOWNLOADS and ~/Downloads for newly downloaded papers, matches them to
 canonical OpenAlex IDs using the batch manifest, URL basenames, DOI slugs, and PDF text,
-and organizes them into /home/lc/k/era_oa_pdfs/<oax_id>.pdf.
+and organizes them into /home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs/<oax_id>.pdf.
 
 If a file is in scope and already present in the target repository, or once safely moved,
 it removes the file from the watched directory to prevent clutter and duplication.
@@ -20,13 +20,13 @@ from pathlib import Path
 
 import duckdb
 
-from era.config import K_DRIVE, PROJECT_ROOT
+from era.config import PDF_DIR, PROJECT_ROOT
 
 SOURCE_DIRS = [
     Path.home() / "Dropbox" / "DOWNLOADS",
     Path.home() / "Downloads",
 ]
-TARGET_DIR = K_DRIVE / "era_oa_pdfs"
+TARGET_DIR = PDF_DIR
 MANIFEST_PATH = PROJECT_ROOT / "report" / "output" / "batch128_manifest.json"
 
 _CANONICAL_CACHE = None
@@ -297,7 +297,7 @@ def watch_mode(interval: float = 3.0):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Sweep and clean downloads into /home/lc/k/era_oa_pdfs/<oax_id>.pdf")
+    parser = argparse.ArgumentParser(description="Sweep and clean downloads into /home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs/<oax_id>.pdf")
     parser.add_argument("--watch", action="store_true", help="Run continuously in watcher mode")
     parser.add_argument("--interval", type=float, default=3.0, help="Watcher check interval in seconds (default: 3.0)")
     args = parser.parse_args()

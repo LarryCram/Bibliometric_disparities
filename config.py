@@ -59,12 +59,21 @@ OPENALEX_INSTITUTIONS = M_DRIVE / f"{OPENALEX_SNAPSHOT}/parquet_converted/instit
 # DuckDB scratch/spill directory
 DUCKDB_TMP = M_DRIVE / "duckdb_tmp"
 
+# Caches and downloads outside the repo: ~/working/Bibliometric_disparities/cache
+# unless WORKING_DIR is set in .env
+WORKING_DIR = Path(
+    _load_dotenv().get("WORKING_DIR")
+    or os.environ.get("WORKING_DIR")
+    or "~/working/Bibliometric_disparities"
+).expanduser()
+CACHE_DIR = WORKING_DIR / "cache"
+
 # Downloaded PDFs and GROBID TEI XML output
-PDF_DIR = K_DRIVE / "era_oa_pdfs"
-TEI_DIR = K_DRIVE / "era_oa_pdfs_tei"
+PDF_DIR = CACHE_DIR / "era_oa_pdfs"
+TEI_DIR = CACHE_DIR / "era_oa_pdfs_tei"
 
 # pybliometrics request cache
-SCOPUS_DIR = K_DRIVE / "era" / ".scopus"
+SCOPUS_DIR = CACHE_DIR / "era" / ".scopus"
 
 # diskcache.Cache directory for raw Trove API responses
-TROVE_DIR = K_DRIVE / "era" / ".trove"
+TROVE_DIR = CACHE_DIR / "era" / ".trove"

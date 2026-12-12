@@ -2,7 +2,7 @@
 
 Creates a fast, compact 1-line-per-URL interactive HTML workbench allowing rapid
 browser-assisted downloading of Gold Open Access ERA journal outputs directly
-into ~/Downloads (to be organized into /home/lc/k/era_oa_pdfs/<oax_id>.pdf).
+into ~/Downloads (to be organized into /home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs/<oax_id>.pdf).
 """
 
 import argparse
@@ -14,9 +14,9 @@ from typing import Any
 
 import duckdb
 
-from era.config import DATA_DIR, K_DRIVE, PROJECT_ROOT
+from era.config import DATA_DIR, PDF_DIR, PROJECT_ROOT
 
-TARGET_DIR = K_DRIVE / "era_oa_pdfs"
+TARGET_DIR = PDF_DIR
 OUTPUT_DIR = PROJECT_ROOT / "report" / "output"
 DEFAULT_BATCH_SIZE = 128
 

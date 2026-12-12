@@ -5,7 +5,7 @@ Watched folders:
 - ~/Downloads
 
 Target repository:
-- /home/lc/k/era_oa_pdfs/<oax_id>.pdf
+- /home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs/<oax_id>.pdf
 """
 
 import argparse
@@ -18,13 +18,13 @@ from pathlib import Path
 
 import duckdb
 
-from era.config import K_DRIVE, PROJECT_ROOT
+from era.config import PDF_DIR, PROJECT_ROOT
 
 SOURCE_DIRS = [
     Path.home() / "Dropbox" / "DOWNLOADS",
     Path.home() / "Downloads",
 ]
-TARGET_DIR = K_DRIVE / "era_oa_pdfs"
+TARGET_DIR = PDF_DIR
 MANIFEST_PATH = PROJECT_ROOT / "report" / "output" / "batch128_manifest.json"
 
 

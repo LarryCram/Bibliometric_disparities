@@ -20,7 +20,7 @@ import urllib.request
 
 import duckdb
 
-PDF_DIR = Path("/home/lc/k/era_oa_pdfs")
+PDF_DIR = Path("/home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs")
 API_BASE = "https://api.figshare.com/v2/articles"
 
 

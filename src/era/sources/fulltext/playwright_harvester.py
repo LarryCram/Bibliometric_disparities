@@ -2,7 +2,7 @@
 
 Uses Playwright and desktop Google Chrome to autonomously navigate, clear Cloudflare/cookie banners,
 and trigger PDF downloads across verified Gold Open Access journal articles directly into
-~/Downloads (where sweep_downloads.py organizes them into /home/lc/k/era_oa_pdfs/<oax_id>.pdf).
+~/Downloads (where sweep_downloads.py organizes them into /home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs/<oax_id>.pdf).
 """
 
 import argparse
@@ -16,9 +16,9 @@ from typing import Any
 import duckdb
 from playwright.sync_api import sync_playwright
 
-from era.config import DATA_DIR, K_DRIVE, PROJECT_ROOT
+from era.config import DATA_DIR, PDF_DIR, PROJECT_ROOT
 
-TARGET_DIR = K_DRIVE / "era_oa_pdfs"
+TARGET_DIR = PDF_DIR
 OA_LOCATIONS = DATA_DIR / "oa_locations.parquet"
 CANONICAL_MATCHES = DATA_DIR / "era_openalex_canonical_matches.parquet"
 DEFAULT_PROFILE_DIR = Path.home() / ".config" / "era_chrome_profile"

@@ -2,7 +2,7 @@
 
 Harvests un-downloaded Open Access ERA papers from candidate university repositories
 and open preprint archives (QUT, JCU, Curtin, UNSW, ANU, UWA, arXiv, PMC, etc.)
-directly into /home/lc/k/era_oa_pdfs/<oax_id>.pdf.
+directly into /home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs/<oax_id>.pdf.
 
 Key Features:
 - Polite domain shuffling to disperse load across universities.
@@ -24,10 +24,10 @@ from pathlib import Path
 
 import duckdb
 
-from era.config import DATA_DIR, K_DRIVE
+from era.config import DATA_DIR, PDF_DIR
 
 MANIFEST_PARQUET = DATA_DIR / "candidate_repository_downloads.parquet"
-TARGET_DIR = K_DRIVE / "era_oa_pdfs"
+TARGET_DIR = PDF_DIR
 PROGRESS_FILE = DATA_DIR / "era_download_progress.json"
 
 USER_AGENT = (

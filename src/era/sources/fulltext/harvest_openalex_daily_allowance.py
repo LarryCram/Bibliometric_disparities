@@ -17,10 +17,10 @@ from typing import Any
 
 import duckdb
 
-from era.config import DATA_DIR, K_DRIVE
+from era.config import DATA_DIR, PDF_DIR
 from era.sources.fulltext.playwright_harvester import is_valid_pdf_file
 
-TARGET_DIR = K_DRIVE / "era_oa_pdfs"
+TARGET_DIR = PDF_DIR
 
 GATED_PATTERNS = [
     "onlinelibrary.wiley.com",

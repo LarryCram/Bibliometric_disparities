@@ -19,14 +19,14 @@ from urllib.parse import urlparse
 import duckdb
 from playwright.sync_api import sync_playwright
 
-from era.config import DATA_DIR, K_DRIVE
+from era.config import DATA_DIR, PDF_DIR
 from era.sources.fulltext.playwright_harvester import (
     DEFAULT_PROFILE_DIR,
     is_valid_pdf_file,
     setup_chrome_profile,
 )
 
-TARGET_DIR = K_DRIVE / "era_oa_pdfs"
+TARGET_DIR = PDF_DIR
 
 # Commercial platforms with aggressive bot/WAF gates to skip in tiny publishers sweep
 GATED_PLATTERNS = [

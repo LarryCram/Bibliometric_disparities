@@ -104,7 +104,7 @@ This document tracks pipeline milestones, architectural decisions, and artifact 
      - Figure 7: Comparative Olensky IAC type distribution across external indices (stacked bar chart).
    - Test suite expanded to 205 unit tests (100% passing).
 15. **GROBID TEI Reference Disparities, Citation Importance, and Author/Institution Analysis (Stage 5 Completed)**:
-   - High-throughput parallel extraction (`extract_grobid.py`) across 71,436 TEI XML outputs parsed from full-text PDFs in `/home/lc/k/era_oa_pdfs_tei` (+1,645 new papers):
+   - High-throughput parallel extraction (`extract_grobid.py`) across 71,436 TEI XML outputs parsed from full-text PDFs in `/home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs_tei` (+1,645 new papers):
      - `grobid_papers.parquet`: 71,436 papers with header author strings and citation tallies.
      - `grobid_references.parquet`: 3,420,060 bibliography entries kept strictly separated from canonical ERA records (+68,254).
      - `grobid_mentions.parquet`: 5,378,654 in-text citation mentions with calling context and section headers (`<head>`) (+111,900).
@@ -160,7 +160,7 @@ This document tracks pipeline milestones, architectural decisions, and artifact 
 19. **Pure Gold Open Access Harvest Workbench, Multi-Folder Sweeper & Deduplication Engine**:
     - Engineered [`src/era/sources/fulltext/generate_browser_queue.py`](file:///home/lc/Projects_Antigravity/Bibliometric_disparities/src/era/sources/fulltext/generate_browser_queue.py) to target the 39,325 verified Gold OA journal papers with direct PDF links, formatting as a compact, ultra-fast 1-line-per-URL HTML workbench with multi-tab opening.
     - Built [`src/era/sources/fulltext/sweep_downloads.py`](file:///home/lc/Projects_Antigravity/Bibliometric_disparities/src/era/sources/fulltext/sweep_downloads.py) and test suite [`tests/test_sweep_downloads.py`](file:///home/lc/Projects_Antigravity/Bibliometric_disparities/tests/test_sweep_downloads.py) (219 tests passing).
-    - Multi-folder watcher daemon continuously monitors `~/Downloads` and `~/Dropbox/DOWNLOADS`, matching downloaded PDFs via manifest mapping, DOI slugs, and first-page embedded DOI/title extraction to automatically relabel into `/home/lc/k/era_oa_pdfs/<oax_id>.pdf`.
+    - Multi-folder watcher daemon continuously monitors `~/Downloads` and `~/Dropbox/DOWNLOADS`, matching downloaded PDFs via manifest mapping, DOI slugs, and first-page embedded DOI/title extraction to automatically relabel into `/home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs/<oax_id>.pdf`.
     - Implemented rigorous deduplication ([`src/era/sources/fulltext/audit_and_clean_downloads.py`](file:///home/lc/Projects_Antigravity/Bibliometric_disparities/src/era/sources/fulltext/audit_and_clean_downloads.py)): audits files against canonical matches, safely moves new in-scope PDFs into the repository, and removes (`rm`) redundant duplicates from watched download folders to prevent clutter and confusion, while strictly preserving out-of-scope personal and literature files untouched.
     - Audited 198 PDFs across watched folders: moved 1 missing paper (`2062704571.pdf`), removed 79 in-scope duplicates, and kept 118 out-of-scope non-ERA files intact. Total repository state: **92,844 full-text PDFs** and **92,507 GROBID TEI XMLs**.
 
@@ -203,7 +203,7 @@ This document tracks pipeline milestones, architectural decisions, and artifact 
       - **Bioscientifica, AMS, Biologists, OARSI, AJTMH, EarthDoc, Army War College, etc.**: **3,160 successful downloads** in a single autonomous session.
 
 22. **Full-Text TEI Extraction & Citation Network Expansion (Completed)**:
-    - Executed high-throughput GROBID 0.9.0 parallel extraction (`run_grobid.py`, 10 workers) across newly acquired PDFs: **10,587 new TEI XML files** successfully generated, bringing the full-text TEI corpus to **84,741 papers** in `/home/lc/k/era_oa_pdfs_tei`.
+    - Executed high-throughput GROBID 0.9.0 parallel extraction (`run_grobid.py`, 10 workers) across newly acquired PDFs: **10,587 new TEI XML files** successfully generated, bringing the full-text TEI corpus to **84,741 papers** in `/home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs_tei`.
     - Extracted verbatim reference lists and in-text citation mentions via `extract_grobid.py` in 30.7s (2,763 files/s):
       - **84,741 papers**
       - **4,050,160 bibliography references** (surpassing 4.05 million)
@@ -233,7 +233,7 @@ This document tracks pipeline milestones, architectural decisions, and artifact 
     - Successfully compiled into publication-ready 10-page PDF ([`manuscript/main.pdf`](file:///home/lc/Projects_Antigravity/Bibliometric_disparities/manuscript/main.pdf)) with zero errors and zero undefined references using Zotero's `MyLibrary.bib`.
 
 25. **GROBID 91.5k Ingestion, Full Figshare Sweep & Expanded Citation Network (Completed)**:
-    - Completed GROBID batch parsing 6,164 newly retrieved PDFs, reaching **91,517 parsed TEI XML files** in `/home/lc/k/era_oa_pdfs_tei`.
+    - Completed GROBID batch parsing 6,164 newly retrieved PDFs, reaching **91,517 parsed TEI XML files** in `/home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs_tei`.
     - Executed high-throughput parallel TEI extraction (`extract_grobid.py`) across all 91,517 files in 33.8 seconds (2,706 files/s):
       - **91,517 papers**
       - **4,378,379 bibliography references**
@@ -321,8 +321,8 @@ This document tracks pipeline milestones, architectural decisions, and artifact 
 
 ## Current State & Next Steps
 - All analytical stages complete and verified. 219 unit tests passing (100%).
-- Full texts on disk in `/home/lc/k/era_oa_pdfs/`: **92,844 PDFs** (**+18,272 net new full-text PDFs** acquired autonomously at $0.00 cost).
-- TEI full texts in `/home/lc/k/era_oa_pdfs_tei/`: **92,506 papers**, **4.43M references**, **6.93M in-text mentions**, **174,779 internal citations**.
+- Full texts on disk in `/home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs/`: **92,844 PDFs** (**+18,272 net new full-text PDFs** acquired autonomously at $0.00 cost).
+- TEI full texts in `/home/lc/working/Bibliometric_disparities/cache/era_oa_pdfs_tei/`: **92,506 papers**, **4.43M references**, **6.93M in-text mentions**, **174,779 internal citations**.
 - National Trove Harvest: **778,806 raw research outputs** across all 40 Australian universities (2011–2016) in `data/trove_harvest/hep_*.parquet`.
 - 3-Way Multi-Corpus Union: **964,319 deduplicated works** across ERA, OpenAlex, and Trove.
 - Disaggregated Author Workforce: **1,032,701 person-HEP instances** reconciled against ABS R&D statistics.

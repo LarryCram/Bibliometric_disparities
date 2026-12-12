@@ -1,7 +1,7 @@
 """Attach open-access URLs to the ERA/OpenAlex matches.
 
 The flattened works exports used for matching (compact/ and xpac/) don't
-carry OA fields, but the raw OpenAlex snapshot at ~/k/openalex_jul26/parquet/works
+carry OA fields, but the raw OpenAlex snapshot at ~/data/openalex/jul26/parquet/works
 does, nested under `open_access` and `best_oa_location`. That raw export has
 no work_idx column - only `id` (e.g. "https://openalex.org/W2741809807") - so
 work_idx is derived here by stripping the non-digit prefix, matching the

@@ -1,6 +1,6 @@
 """Extract OpenAlex author names, ORCIDs, and institution/country data for
 every ERA-matched work - a fourth narrow-projection scan of the raw
-~/k/openalex_jul26/parquet/works snapshot, same pattern as add_oa_urls.py
+~/data/openalex/jul26/parquet/works snapshot, same pattern as add_oa_urls.py
 and add_oa_locations.py.
 
 Kept as its own script rather than folded into add_oa_urls.py: authorship
